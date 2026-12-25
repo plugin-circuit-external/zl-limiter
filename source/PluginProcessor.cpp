@@ -12,7 +12,9 @@
 #include <array>
 #include <limits>
 
+#if !ZLLIMITER_HEADLESS
 #include "PluginEditor.hpp"
+#endif
 
 
 //==============================================================================
@@ -118,11 +120,19 @@ void PluginProcessor::processBlockBypassed(juce::AudioBuffer<float>& buffer, juc
 }
 
 bool PluginProcessor::hasEditor() const {
+#if ZLLIMITER_HEADLESS
+    return false;
+#else
     return true;
+#endif
 }
 
 juce::AudioProcessorEditor* PluginProcessor::createEditor() {
+#if ZLLIMITER_HEADLESS
+    return nullptr;
+#else
     return new PluginEditor(*this);
+#endif
 }
 
 void PluginProcessor::getStateInformation(juce::MemoryBlock& dest_data) {

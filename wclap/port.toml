@@ -1,0 +1,56 @@
+title = "ZL Limiter"
+description = "Limiter with lookahead, oversampling up to 32x, true peak detection, dither and loudness measurement."
+authors = ["zsliu98"]
+license = "AGPL-3.0-only"
+homepage = "https://github.com/ZL-Audio/ZLLimiter"
+
+[upstream]
+repository = "https://github.com/ZL-Audio/ZLLimiter"
+commit = "370b85929279b3f311f1fd20a20d88ca36f3333f"
+changes = "Built for WebAssembly, with the editor as a separate web module. The logos of ZL Audio and of the plugin, which aren't under its licence, are replaced by its name."
+
+# The panels' text, ASCII only
+[[component]]
+name = "Inter"
+kind = "font"
+license = "OFL-1.1"
+url = "https://github.com/rsms/inter"
+copyright = ["Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)"]
+paths = ["assets/font/Inter-Subset-Medium.ttf"]
+notice = ["wclap/fonts/Inter-LICENSE.txt"]
+
+# What Inter's subset doesn't have: the translated tooltips and the user's names of presets
+[[component]]
+name = "Noto Sans SC"
+kind = "font"
+license = "OFL-1.1"
+url = "https://github.com/notofonts/noto-cjk"
+copyright = ["© 2014-2021 Adobe (http://www.adobe.com/)."]
+paths = ["wclap/fonts/NotoSansSC-Medium-Subset.otf"]
+notice = ["wclap/fonts/LICENSE.txt"]
+
+# The README credits them, without saying which icons
+[[component]]
+name = "Material Symbols"
+license = "Apache-2.0"
+url = "https://github.com/google/material-design-icons"
+copyright = ["Google"]
+paths = ["assets/icons"]
+notice = ["licenses/material-design-icons_LICENSE.txt"]
+
+# The dither's random numbers and noise shaping, written by the plugin's author after these
+[[component]]
+name = "xoshiro256** and SplitMix"
+license = "0BSD"
+url = "https://prng.di.unimi.it"
+copyright = ["David Blackman and Sebastiano Vigna"]
+paths = ["source/chore/rng"]
+notice = ["licenses/xoshiro256starstar_LICENSE.txt"]
+
+[[component]]
+name = "SSRC"
+license = "BSL-1.0"
+url = "https://github.com/shibatch/SSRC"
+copyright = ["Naoki Shibata"]
+paths = ["source/dsp/dither/ath_a.hpp"]
+notice = ["licenses/SSRC_LICENSE.txt"]

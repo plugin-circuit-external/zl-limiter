@@ -32,6 +32,9 @@ namespace zlp {
     }
 
     void LimiterAttach::parameterChanged(const juce::String& parameter_id, const float value) {
+        if (!std::isfinite(value)) {
+            return; // from a damaged state: not every SIMD target keeps NaN out of the output
+        }
         if (parameter_id == PInputGain::kID) {
             controller_ref_.setInputGain(value);
         } else if (parameter_id == PInputOutputLink::kID) {

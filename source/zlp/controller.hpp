@@ -62,6 +62,16 @@ namespace zlp {
             return analyzer_num_channels_.load(std::memory_order_acquire);
         }
 
+        /** for an editor whose engine runs elsewhere: restart the analyzer with the format of that engine */
+        void restartAnalyzer(const double sample_rate, const size_t max_num_samples, const size_t num_channels) {
+            analyzer_num_channels_.store(num_channels, std::memory_order_release);
+            mag_analyzer_sender_.prepare(sample_rate, max_num_samples, {2, 2, 2, 2}, 0.5);
+            for (size_t stream = 0; stream < kAnalyzerStreamNum; ++stream) {
+                mag_analyzer_sender_.setON(stream, true);
+            }
+            analyzer_generation_.fetch_add(1, std::memory_order_release);
+        }
+
         void setInputGain(const float db) {
             input_gain_db_.store(db, std::memory_order_relaxed);
             to_update_input_gain_.signal();

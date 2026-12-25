@@ -21,9 +21,10 @@
 #include "gain_panel/gain_panel.hpp"
 
 #include "../multilingual/tooltip_helper.hpp"
+#include "../../chore/thread/worker_thread.hpp"
 
 namespace zlpanel {
-    class CurvePanel final : public juce::Component, private juce::Thread {
+    class CurvePanel final : public juce::Component, private zlchore::thread::WorkerThread {
     public:
         CurvePanel(PluginProcessor& p, zlgui::UIState& base,
                    const multilingual::TooltipHelper& tooltip_helper);
@@ -64,7 +65,7 @@ namespace zlpanel {
         std::atomic<double> actual_refresh_rate_{1.0};
 
 
-        void run() override;
+        void runOnce() override;
 
         void mouseDown(const juce::MouseEvent& event) override;
 

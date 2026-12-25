@@ -14,7 +14,7 @@
 namespace zlpanel {
     CurvePanel::CurvePanel(PluginProcessor& p, zlgui::UIState& base,
                            const multilingual::TooltipHelper& tooltip_helper) :
-        juce::Thread("ZL Limiter Analyzer"), p_ref_(p), base_(base),
+        WorkerThread("ZL Limiter Analyzer"), p_ref_(p), base_(base),
         min_db_ref_(*p.parameters_NA_.getRawParameterValue(zlstate::PAnalyzerMinDB::kID)),
         is_meter_on_ref_(*p.parameters_NA_.getRawParameterValue(zlstate::PMeterDisplayON::kID)),
         is_value_on_ref_(*p.parameters_NA_.getRawParameterValue(zlstate::PValueDisplayON::kID)),
@@ -115,101 +115,95 @@ namespace zlpanel {
         top_panel_.repaintCallBackSlow();
     }
 
-    void CurvePanel::run() {
+    void CurvePanel::runOnce() {
         juce::ScopedNoDenormals no_denormals;
-        while (!threadShouldExit()) {
-            (void)wait(-1);
-            if (threadShouldExit()) {
+        const auto time_stamp = next_stamp_.load(std::memory_order_relaxed);
+        if (!isValidHistoryTimeStamp(time_stamp)) {
+            return;
+        }
+        const auto reset_history = peak_panel_.getDisplayPanel().shouldResetHistory(time_stamp);
+        auto& controller = p_ref_.getController();
+        auto& sender = controller.getMagAnalyzerSender();
+        double value_sample_rate = 0.0;
+        size_t value_num_channels = 0;
+        bool reset_values = false;
+        bool measure_values = false;
+        {
+            const std::unique_lock lock{sender.getLock(), std::try_to_lock};
+            if (!lock.owns_lock() || threadShouldExit()) {
                 return;
             }
-            const auto time_stamp = next_stamp_.load(std::memory_order_relaxed);
-            if (!isValidHistoryTimeStamp(time_stamp)) {
-                continue;
-            }
-            const auto reset_history = peak_panel_.getDisplayPanel().shouldResetHistory(time_stamp);
-            auto& controller = p_ref_.getController();
-            auto& sender = controller.getMagAnalyzerSender();
-            double value_sample_rate = 0.0;
-            size_t value_num_channels = 0;
-            bool reset_values = false;
-            bool measure_values = false;
-            {
-                const std::unique_lock lock{sender.getLock(), std::try_to_lock};
-                if (!lock.owns_lock() || threadShouldExit()) {
-                    continue;
-                }
-                if (sender.getSampleRate() <= 0.0 || sender.getMaxNumSamples() == 0) {
-                    continue;
-                }
-                const auto generation = controller.getAnalyzerGeneration();
-                if (generation != generation_) {
-                    generation_ = generation;
-                    auto& fifo = sender.getAbstractFIFO();
-                    const auto ready = fifo.getNumReady();
-                    if (ready > 0) {
-                        fifo.finishRead(ready);
-                    }
-                    const auto capacity_seconds = std::max(0.5,
-                                                           4.0 * static_cast<double>(sender.getMaxNumSamples()) / sender
-                                                           .getSampleRate());
-                    transfer_buffer_.prepare(sender.getSampleRate(), sender.getMaxNumSamples(),
-                                             {2, 2, 2, 2}, capacity_seconds);
-                    peak_panel_.getDisplayPanel().reset();
-                    meter_panel_.getDisplayPanel().reset();
-                    value_sample_rate = sender.getSampleRate();
-                    value_num_channels = controller.getAnalyzerNumChannels();
-                }
-                measure_values = p_ref_.isValueMeasurementActive();
-                reset_values = p_ref_.getValueResetNotifier().check();
-                if (reset_values) {
-                    auto& fifo = sender.getAbstractFIFO();
-                    fifo.finishRead(fifo.getNumReady());
-                }
-                if (reset_history) {
-                    // discard stale samples before restarting history
-                    auto& sender_fifo{sender.getAbstractFIFO()};
-                    const auto num_ready = sender_fifo.getNumReady();
-                    (void)sender_fifo.prepareToRead(num_ready);
-                    sender_fifo.finishRead(num_ready);
-
-                    auto& fifo{transfer_buffer_.getMulticastFIFO()};
-                    for (const auto consumer_id : {peak_consumer_, meter_consumer_}) {
-                        const auto num_pending = fifo.getNumReady(consumer_id);
-                        if (num_pending > 0) {
-                            (void)fifo.prepareToRead(consumer_id, num_pending);
-                            fifo.finishRead(consumer_id, num_pending);
-                        }
-                    }
-                } else {
-                    transfer_buffer_.processTransfer(sender.getAbstractFIFO(), sender.getSampleFIFOs());
-                }
-            }
-            if (threadShouldExit()) {
+            if (sender.getSampleRate() <= 0.0 || sender.getMaxNumSamples() == 0) {
                 return;
+            }
+            const auto generation = controller.getAnalyzerGeneration();
+            if (generation != generation_) {
+                generation_ = generation;
+                auto& fifo = sender.getAbstractFIFO();
+                const auto ready = fifo.getNumReady();
+                if (ready > 0) {
+                    fifo.finishRead(ready);
+                }
+                const auto capacity_seconds = std::max(0.5,
+                                                       4.0 * static_cast<double>(sender.getMaxNumSamples()) / sender
+                                                       .getSampleRate());
+                transfer_buffer_.prepare(sender.getSampleRate(), sender.getMaxNumSamples(),
+                                         {2, 2, 2, 2}, capacity_seconds);
+                peak_panel_.getDisplayPanel().reset();
+                meter_panel_.getDisplayPanel().reset();
+                value_sample_rate = sender.getSampleRate();
+                value_num_channels = controller.getAnalyzerNumChannels();
+            }
+            measure_values = p_ref_.isValueMeasurementActive();
+            reset_values = p_ref_.getValueResetNotifier().check();
+            if (reset_values) {
+                auto& fifo = sender.getAbstractFIFO();
+                fifo.finishRead(fifo.getNumReady());
             }
             if (reset_history) {
-                peak_panel_.getDisplayPanel().resetHistory(time_stamp);
-                meter_panel_.getDisplayPanel().resetTiming(time_stamp);
+                // discard stale samples before restarting history
+                auto& sender_fifo{sender.getAbstractFIFO()};
+                const auto num_ready = sender_fifo.getNumReady();
+                (void)sender_fifo.prepareToRead(num_ready);
+                sender_fifo.finishRead(num_ready);
+
+                auto& fifo{transfer_buffer_.getMulticastFIFO()};
+                for (const auto consumer_id : {peak_consumer_, meter_consumer_}) {
+                    const auto num_pending = fifo.getNumReady(consumer_id);
+                    if (num_pending > 0) {
+                        (void)fifo.prepareToRead(consumer_id, num_pending);
+                        fifo.finishRead(consumer_id, num_pending);
+                    }
+                }
+            } else {
+                transfer_buffer_.processTransfer(sender.getAbstractFIFO(), sender.getSampleFIFOs());
             }
-            if (value_num_channels > 0) {
-                value_panel_.getDisplayPanel().prepare(value_sample_rate, value_num_channels);
-            } else if (reset_values) {
-                value_panel_.getDisplayPanel().reset();
-            }
-            const MagDBRange range(0.f, zlstate::PAnalyzerMinDB::getDBFromIndex(
-                                       min_db_ref_.load(std::memory_order_relaxed)));
-            peak_panel_.getDisplayPanel().run(*this, time_stamp, transfer_buffer_, peak_consumer_, range);
-            if (threadShouldExit()) {
-                return;
-            }
-            meter_panel_.getDisplayPanel().run(time_stamp, transfer_buffer_, meter_consumer_, range,
-                                               actual_refresh_rate_.load(std::memory_order_relaxed));
-            if (threadShouldExit()) {
-                return;
-            }
-            value_panel_.getDisplayPanel().run(transfer_buffer_, value_consumer_, range,
-                                               measure_values && !reset_values);
         }
+        if (threadShouldExit()) {
+            return;
+        }
+        if (reset_history) {
+            peak_panel_.getDisplayPanel().resetHistory(time_stamp);
+            meter_panel_.getDisplayPanel().resetTiming(time_stamp);
+        }
+        if (value_num_channels > 0) {
+            value_panel_.getDisplayPanel().prepare(value_sample_rate, value_num_channels);
+        } else if (reset_values) {
+            value_panel_.getDisplayPanel().reset();
+        }
+        const MagDBRange range(0.f, zlstate::PAnalyzerMinDB::getDBFromIndex(
+                                   min_db_ref_.load(std::memory_order_relaxed)));
+        peak_panel_.getDisplayPanel().run(*this, time_stamp, transfer_buffer_, peak_consumer_, range);
+        if (threadShouldExit()) {
+            return;
+        }
+        meter_panel_.getDisplayPanel().run(time_stamp, transfer_buffer_, meter_consumer_, range,
+                                           actual_refresh_rate_.load(std::memory_order_relaxed));
+        if (threadShouldExit()) {
+            return;
+        }
+        value_panel_.getDisplayPanel().run(transfer_buffer_, value_consumer_, range,
+                                           measure_values && !reset_values);
     }
 
     void CurvePanel::mouseDown(const juce::MouseEvent& event) {

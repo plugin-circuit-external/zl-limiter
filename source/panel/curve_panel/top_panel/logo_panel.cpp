@@ -15,15 +15,29 @@
 namespace zlpanel {
     LogoPanel::LogoPanel(PluginProcessor&, zlgui::UIState& base,
                          const multilingual::TooltipHelper& tooltip_helper) :
+#if ZLLIMITER_TEXT_LOGO
+        base_(base) {
+#else
         base_(base),
         brand_drawable_(juce::Drawable::createFromImageData(BinaryData::zlaudio_svg, BinaryData::zlaudio_svgSize)),
         logo_drawable_(juce::Drawable::createFromImageData(BinaryData::logo_svg, BinaryData::logo_svgSize)) {
+#endif
         setAlpha(.5f);
 
         SettableTooltipClient::setTooltip(tooltip_helper.getToolTipText(multilingual::kLogo));
     }
 
     void LogoPanel::paint(juce::Graphics& g) {
+#if ZLLIMITER_TEXT_LOGO
+        // the logos are not covered by the license
+        g.setColour(base_.gui.getTextColour());
+        const auto bound = getLocalBounds().toFloat();
+        const auto text_height = bound.getHeight() * .75f;
+        g.setFont(text_height);
+        const auto text_width = juce::GlyphArrangement::getStringWidth(g.getCurrentFont(), "ZL Limiter");
+        g.setFont(text_height * std::min(1.f, bound.getWidth() / text_width));
+        g.drawText("ZL Limiter", bound.expanded(1.f, 0.f), juce::Justification::centredLeft, false);
+#else
         const auto temp_brand = brand_drawable_->createCopy();
         const auto temp_logo = logo_drawable_->createCopy();
         temp_brand->replaceColour(juce::Colours::black, base_.gui.getTextColour());
@@ -42,6 +56,7 @@ namespace zlpanel {
         bound.removeFromLeft(padding);
         const auto bound2 = bound.removeFromLeft(bound.getHeight()).toFloat();
         temp_logo->drawWithin(g, bound2, juce::RectanglePlacement::centred, 1.f);
+#endif
     }
 
     void LogoPanel::mouseEnter(const juce::MouseEvent&) {

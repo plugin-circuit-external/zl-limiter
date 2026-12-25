@@ -85,6 +85,11 @@ public:
         return value_measurement_active_.load(std::memory_order::acquire);
     }
 
+    /** for an editor whose engine runs elsewhere */
+    void setValueMeasurementActive(const bool active) {
+        value_measurement_active_.store(active, std::memory_order::release);
+    }
+
 private:
     zlp::Controller controller_;
     zlp::LimiterAttach limiter_attach_;
